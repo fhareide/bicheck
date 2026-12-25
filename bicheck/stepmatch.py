@@ -226,15 +226,15 @@ def match(bi: lxfml.BI, model: ldraw.Model, m: Mapping) -> compare.Result:
     for (k, g), v in Ls.items():
         if v > best_group.get(k, (0, None))[0]:
             best_group[k] = (v, g)
-    # ... or a booklet step next to one with minifig parts (the dress before the torso)
-    fig_k = {step_of(b) for b, it in enumerate(b_items)
-             if (m.lib.description(it.file) or "").lstrip("~").lower().startswith("minifig")}
     # ... or a small step of one colour, the colour of a figure's torso, skirt or legs (in the
     # booklets or the model): a brick-built dress (curved slope, bracket, plate) whose figure is
     # shown apart from the steps (newer skirts have no LDraw part, so the model's figures count too)
     desc = lambda it: (m.lib.description(it.file) or m.lib.description(it.family + ".dat")
                        or "").lstrip("~").lower()
     body = ("minifig torso", "minifig hips", "minifig legs", "minifig skirt")
+    # ... or a booklet step next to one with a figure's body (the dress before the torso); other
+    # "Minifig" parts don't count: tools, hair and food are plants and scenery in many sets
+    fig_k = {step_of(b) for b, it in enumerate(b_items) if desc(it).startswith(body)}
     skirts = {it.color for it in list(b_items) + list(m_items) if desc(it).startswith(body)}
     in_step, dress_k = defaultdict(list), set()
     for b, it in enumerate(b_items):

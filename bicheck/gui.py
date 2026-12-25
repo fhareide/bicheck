@@ -327,7 +327,7 @@ class App:
             return
         rep = re.findall(r"Report: (.*)", err)
         lines = out_text.getvalue().splitlines()
-        summary = "\n".join(x for x in lines[:4] if x.startswith(("Found", "Compared")) or "parts;" in x)
+        summary = "\n".join(x for x in lines[:4] if x.startswith(("Found", "Compared", "Left out")) or "parts;" in x)
         notes = [x for x in err.splitlines() if x.startswith("Note:")]
         self.q.put(("done", rep[-1].strip() if rep else "", "\n".join([summary] + notes)))
 
