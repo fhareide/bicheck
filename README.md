@@ -54,13 +54,15 @@ The report shows each part as a picture in its colour, drawn from your LDraw lib
    Brickset's `getInstructions2` with the user's own free API key (one printing kept when a set
    is listed twice, "V29"/"V39"; only https lego.com PDF links are downloaded).
 
-1. **Booklets** (`booklet.py`): every PDF of the set. The parts list on the last pages gives
+1. **Booklets** (`booklet.py`): every PDF of the set; a booklet that is there twice (in two
+   languages, say) is read once. The parts list on the last pages gives
    each part's picture, quantity and LEGO element number; each step's number (the booklet's
    most common big number style) has the step's parts box above it, a picture and "2x" per
    part. Each box picture is named by comparing it with the parts-list pictures, an element
    never used more often than the list says. Bag numbers are read too. Read once, then cached.
 2. **Element numbers** (`elements.py`): Rebrickable's element table (shipped) gives the part
-   and colour; colours are matched to LDraw by name, then by the nearest RGB.
+   and colour; colours are matched to LDraw by name, then by the nearest RGB (a few whose
+   names mislead are listed there).
 3. **Matching** (`stepmatch.py`): the parts list gives the totals. Each model step (a
    submodel's `0 STEP`) is linked to the booklet steps that hold the same parts (rare parts
    count more, neighbouring booklet steps go together); equal parts are paired best-linked

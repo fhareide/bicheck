@@ -58,8 +58,10 @@ def _step(r: Result, n: int) -> dict:
     if s is None:
         return {"n": 0, "path": "", "book": "", "bag": "", "label": ""}
     bags = Counter(p.bag for p in r.bi.parts if p.step == n and p.bag)
-    return {"n": n, "path": s.path, "book": s.book if len(r.bi.books) > 1 else "",
-            "bag": bags.most_common(1)[0][0] if bags else "", "label": getattr(s, "label", "")}
+    # a booklet step (it has a printed number) always says its page; an LXFML step names its
+    # instructions only when there are several
+    return {"n": n, "path": s.path, "book": s.book if s.label or len(r.bi.books) > 1 else "",
+            "bag": bags.most_common(1)[0][0] if bags else "", "label": s.label}
 
 
 def _is_fig(desc: str) -> bool:
@@ -157,6 +159,8 @@ def text(d: dict, limit: int = 40) -> str:
     if s.get("mode") == "booklets":
         out.append(f"Compared with the booklets {', '.join(s.get('booklets', []))} by step and part count; "
                    f"{s['lined_up']}% of the parts matched.")
+        if s.get("copies"):
+            out.append(f"Left out, the same booklet again: {', '.join(s['copies'])}.")
     elif s["paired"]:
         out.append(f"Lined up {s['lined_up']}% of the parts ({s['pieces']} piece{'s' * (s['pieces'] != 1)}).")
     else:
