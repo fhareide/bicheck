@@ -10,7 +10,8 @@ A parts-box picture is named by comparing it with the parts-list pictures; an el
 no more often than the parts list says, so look-alikes go to the part still unaccounted for.
 
 Steps are numbered per booklet; a set with several booklets is read in order (by the first bag
-each booklet opens). The result is cached beside bicheck's other downloads.
+each booklet opens). A booklet given twice (say in English and in French: the same steps and
+parts, only the text differs) is read once. The result is cached beside bicheck's other downloads.
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ import numpy as np
 QTY = re.compile(r"^(\d{1,3})x$")
 ELEMENT = re.compile(r"^\d{6,8}$")
 N = 24            # pictures are compared at N x N
-VERSION = 3       # of the cached result
+VERSION = 4       # of the cached result
 PAGE_PX = 1000    # px, the width of a booklet page picture in the report
 
 
@@ -45,6 +46,7 @@ class Booklets:
     files: list
     steps: list                  # [Step]
     inventory: dict              # element -> qty (the parts list)
+    copies: list = field(default_factory=list)   # files left out: a booklet of `files` again
 
     def box_total(self) -> Counter:
         c = Counter()
@@ -172,6 +174,44 @@ def is_booklet(path: str) -> bool:
     return n >= 10
 
 
+def _print(doc) -> tuple[Counter, Counter]:
+    """What a booklet says apart from its text: (its element numbers, its pages' step numbers and
+    "2x" labels). Translations of a booklet have the same."""
+    elements, pages = Counter(), Counter()
+    for page in doc:
+        ts = [(t, size) for t, size, r, f in _spans(page)]
+        ids = [t for t, _ in ts if ELEMENT.match(t)]
+        if len(ids) >= 5:
+            elements.update(ids)
+            continue
+        look = tuple(sorted(t for t, size in ts if QTY.match(t) or t.isdigit() and size >= 14))
+        if look:
+            pages[look] += 1
+    return elements, pages
+
+
+def _same(a, b) -> bool:
+    """Two booklets' _print()s are one booklet's: the same parts list, and most pages alike (a
+    translation can have a page more or less). The pages count too, as a set's booklets can
+    each have the whole parts list, or none have it."""
+    n = max(sum(a[1].values()), sum(b[1].values()))
+    return a[0] == b[0] and n > 0 and sum((a[1] & b[1]).values()) >= 0.7 * n
+
+
+def _copies(docs) -> list[int]:
+    """The booklets that are an earlier one again."""
+    if len(docs) < 2:
+        return []
+    prints, out = [], []
+    for i, doc in enumerate(docs):
+        p = _print(doc)
+        if any(_same(p, q) for q in prints):
+            out.append(i)
+        else:
+            prints.append(p)
+    return out
+
+
 def _order(docs) -> list[int]:
     """Booklets in reading order: by the first bag number each opens, then as given."""
     firsts = []
@@ -190,6 +230,9 @@ def _order(docs) -> list[int]:
 def read(paths: list[str], tick=lambda frac, detail="": None) -> Booklets:
     fz = _fitz()
     docs = [fz.open(p) for p in paths]
+    again = _copies(docs)
+    copies = [paths[i] for i in again]
+    paths, docs = ([x for i, x in enumerate(xs) if i not in again] for xs in (paths, docs))
     order = _order(docs)
     paths, docs = [paths[i] for i in order], [docs[i] for i in order]
     total_pages = sum(d.page_count for d in docs) or 1
@@ -300,7 +343,7 @@ def read(paths: list[str], tick=lambda frac, detail="": None) -> Booklets:
         d, e = next(((d, e) for d, e in ranked[:5] if left[e] >= q), ranked[0])
         left[e] -= q
         steps[si].parts.append((e, q, round(d, 4)))
-    return Booklets(paths, steps, dict(inventory))
+    return Booklets(paths, steps, dict(inventory), copies)
 
 
 def page_picture(path: str, page: int, rect=(), width: int = PAGE_PX) -> str:
@@ -346,14 +389,14 @@ def load(paths: list[str], tick=lambda frac, detail="": None) -> Booklets:
             d = json.load(f)
         return Booklets(d["files"], [Step(s["book"], s["page"], s["number"], s["bag"], [tuple(x) for x in s["parts"]],
                                           tuple(s.get("rect", ())))
-                                     for s in d["steps"]], d["inventory"])
+                                     for s in d["steps"]], d["inventory"], d["copies"])
     except (OSError, ValueError, KeyError):
         pass
     b = read(paths, tick)
     try:
         os.makedirs(os.path.dirname(cp), exist_ok=True)
         with open(cp, "w", encoding="utf-8") as f:
-            json.dump({"files": b.files, "inventory": b.inventory,
+            json.dump({"files": b.files, "copies": b.copies, "inventory": b.inventory,
                        "steps": [{"book": s.book, "page": s.page, "number": s.number, "bag": s.bag, "parts": s.parts, "rect": s.rect}
                                  for s in b.steps]}, f)
     except OSError:

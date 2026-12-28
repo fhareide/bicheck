@@ -292,6 +292,7 @@ def main(argv=None) -> int:
         if books is not None:
             d["summary"]["mode"] = "booklets"
             d["summary"]["booklets"] = [os.path.basename(p) for p in books.files]
+            d["summary"]["copies"] = [os.path.basename(p) for p in books.copies]
             # each step with a difference: its booklet page, the step number circled
             pages = {}
             for k in sorted({x["step"] for x in d["issues"] if x.get("step")}):

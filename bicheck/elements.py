@@ -3,7 +3,8 @@
 From Rebrickable's public downloads (rebrickable.com/downloads, shipped in bicheck/data):
 elements.csv (element_id, part_num, color_id, design_id) and colors.csv (id, name, rgb,
 is_trans). Rebrickable's colour numbers mostly are LDraw's, but not all (its 179 is Flat Silver,
-LDraw's 179 Pearl Silver), so colours are matched by name, then by the nearest RGB.
+LDraw's 179 Pearl Silver), so colours are matched by name, then by the nearest RGB; the few
+whose name is another colour in LDraw are listed in SAME.
 """
 from __future__ import annotations
 
@@ -16,6 +17,13 @@ from functools import lru_cache
 from .mapping import Mapping
 
 HERE = os.path.join(os.path.dirname(__file__), "data")
+
+# Rebrickable colour -> LDraw code, where the names mislead: LDraw's Blue_Violet is LEGO's Medium
+# Royal Blue, so LEGO's Blue Violet is LDraw's Bright_Blue_Violet; LDraw's Medium_Violet is
+# LEGO's Medium Bluish Violet.
+SAME = {1147: 431,   # Blue Violet
+        89: 89,      # Royal Blue
+        112: 112}    # Medium Bluish Violet
 
 
 def _norm(name: str) -> str:
@@ -50,7 +58,9 @@ class Elements:
         names = {_norm(n): c for c, n in m.color_names.items() if isinstance(c, int) and c < 10000}
         rgbs = {c: v for c, v in m.color_rgb.items() if isinstance(c, int) and c < 10000}
         for rid, (name, rgb, trans) in self.colors.items():
-            c = names.get(_norm(name))
+            c = SAME.get(rid)
+            if c is None:
+                c = names.get(_norm(name))
             if c is None and rid in m.color_names and rgb:
                 c = rid if _close(rgbs.get(rid, ""), rgb) else None
             if c is None and rgb and rgbs:

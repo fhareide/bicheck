@@ -157,6 +157,103 @@ def test_booklets_missing(tmp_path):
     assert not booklet_check(tmp_path, colours_ok()).issues
 
 
+def test_single_booklet_says_the_page(tmp_path):
+    cols = colours_ok()
+    cols[5] = 72
+    r = booklet_check(tmp_path, cols)
+    assert report.data(r)["steps"][r.issues[0].step]["book"] == "Page 11"
+
+
+def test_lxfml_step_names_no_single_book(tmp_path):
+    bi = lxfml.read(lxfml_text(BRICKS, STEPS))
+    r = compare.compare(bi, read_model(tmp_path, model_text(colours_ok())), mapping())
+    assert {s["book"] for s in report.data(r)["steps"].values()} == {""}
+
+
+def test_colours_whose_names_mislead():
+    from bicheck.elements import Elements
+    m = mapping()
+    m.color_names.update({89: "Blue_Violet", 431: "Bright_Blue_Violet", 112: "Medium_Violet",
+                          213: "Medium_Blue_Violet", 73: "Medium_Blue"})
+    m.color_rgb.update({89: "#1c58a7", 431: "#665ea7", 112: "#4861ac", 213: "#476fb6", 73: "#7396c8"})
+    E = Elements(m)
+    assert E.get("6614067") == ("3565", 431)   # Blue Violet, set 11505
+    assert (E.color(89), E.color(112)) == (89, 112)
+
+
+def near_minifig(tmp_path, desc):
+    """Whether a plate missing in step 3 counts as a figure's, with a part of that name in step 2."""
+    from bicheck import booklet, stepmatch
+    m = mapping()
+    m.lib.description = lambda file, hops=0: desc if file.startswith("3022") else "Plate  1 x  2"
+    b = booklets(colours_ok())
+    b.steps[1].parts.append(("302221", 1, 0.0))   # 3022 in red
+    b.inventory["302221"] = 1
+    text = model_text(colours_ok()[:11]) + "\n1 4 0 -8 0 1 0 0 0 1 0 0 0 1 3022.dat"
+    bi, unknown = stepmatch.make_bi(b, read_model(tmp_path, text), m, "test")
+    assert not unknown
+    r = stepmatch.match(bi, read_model(tmp_path, text), m)
+    return [x.fig for x in r.issues if x.kind == "missing" and r.bi_items[x.bi].family == "3023"]
+
+
+def test_figure_needs_a_body_nearby(tmp_path):
+    assert near_minifig(tmp_path, "Minifig Torso") == [True]
+    assert near_minifig(tmp_path, "Minifig Ice Cream Scoop") == [False]
+
+
+def pdf(path, word, steps, elements=(), first=1):
+    """A booklet: a page per step (its number, "2x" labels under pictures), then the parts list."""
+    import pytest
+    fz = pytest.importorskip("pymupdf")
+    from PIL import Image
+    import io
+    buf = io.BytesIO()
+    Image.new("RGB", (20, 20), (200, 30, 30)).save(buf, "PNG")
+    doc = fz.open()
+    for n, qtys in enumerate(steps, start=first):
+        pg = doc.new_page()
+        pg.insert_text((50, 40), word, fontsize=10)
+        for i, q in enumerate(qtys):
+            pg.insert_image(fz.Rect(50 + 60 * i, 100, 70 + 60 * i, 120), stream=buf.getvalue())
+            pg.insert_text((50 + 60 * i, 130), f"{q}x", fontsize=8)
+        pg.insert_text((50, 170), str(n), fontsize=26)
+    if elements:
+        pg = doc.new_page()
+        for i, (e, q) in enumerate(elements):
+            pg.insert_image(fz.Rect(50 + 60 * i, 100, 70 + 60 * i, 120), stream=buf.getvalue())
+            pg.insert_text((50 + 60 * i, 130), f"{q}x", fontsize=8)
+            pg.insert_text((50 + 60 * i, 140), e, fontsize=6)
+    doc.save(str(path))
+    return str(path)
+
+
+def test_booklet_in_two_languages_read_once(tmp_path, monkeypatch):
+    from bicheck import booklet, getbooklets
+    monkeypatch.setattr(getbooklets, "home", lambda: str(tmp_path / "home"))
+    steps = [(1 + n % 3, 1 + n % 4) for n in range(20)]
+    els = [(str(4211390 + i), 2 + i) for i in range(6)]
+    en = pdf(tmp_path / "en.pdf", "Mushrooms", steps, els)
+    fr = pdf(tmp_path / "fr.pdf", "Champignons", steps + [(1,)], els)   # with a page more
+    one = booklet.read([en])
+    assert len(one.steps) == 20 and one.inventory == dict(els)
+    for _ in range(2):   # read, then from the cache
+        b = booklet.load([en, fr])
+        assert (b.files, b.copies) == ([en], [fr])
+        assert b.inventory == one.inventory and len(b.steps) == 20
+
+
+def test_different_booklets_all_read(tmp_path):
+    from bicheck import booklet
+    els = [(str(4211390 + i), 2 + i) for i in range(6)]
+    a = [(1 + n % 3, 1 + n % 4) for n in range(20)]
+    b = [(1 + n % 4, 2 + n % 5, 1) for n in range(20)]
+    # numbered on, numbered again from 1, and with the whole parts list in both
+    for k, (first, ea) in enumerate([(21, ()), (1, ()), (1, els)]):
+        p = [pdf(tmp_path / f"{k}a.pdf", "x", a, ea), pdf(tmp_path / f"{k}b.pdf", "x", b, els, first)]
+        got = booklet.read(p)
+        assert not got.copies and len(got.steps) == 40
+
+
 def test_booklet_links():
     from bicheck import getbooklets as g
     pasted = ('"https://www.lego.com/cdn/product-assets/product.bi.core.pdf/6672240.pdf" '
