@@ -324,6 +324,9 @@ def test_booklet_links():
 
 def test_detect_sets(tmp_path):
     from bicheck import detect
+    # sets are read from the two folders above a model too, and pytest's own ("pytest-1174") can name one
+    tmp_path = tmp_path / "models" / "mine"
+    tmp_path.mkdir(parents=True)
     assert detect.sets()["21373"] == "Downton Abbey"
     named = set(detect._named().values())
     assert "Downton Abbey" in named and "Fire Station" not in named   # a name many sets share
