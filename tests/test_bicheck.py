@@ -242,6 +242,61 @@ def test_booklet_in_two_languages_read_once(tmp_path, monkeypatch):
         assert b.inventory == one.inventory and len(b.steps) == 20
 
 
+def parts_list(path, extra):
+    """A booklet with a step and a parts list of six ordinary parts, then what extra(page, png) draws."""
+    import pytest
+    fz = pytest.importorskip("pymupdf")
+    from PIL import Image
+    import io
+
+    def png(w, h):
+        buf = io.BytesIO()
+        Image.new("RGB", (int(w), int(h)), (150, 140, 115)).save(buf, "PNG")
+        return buf.getvalue()
+    doc = fz.open()
+    doc.new_page().insert_text((50, 170), "1", fontsize=26)
+    pg = doc.new_page(width=550, height=500)
+    for i in range(6):
+        x = 40 + 60 * i
+        pg.insert_image(fz.Rect(x, 100, x + 20, 120), stream=png(20 + i, 20))
+        pg.insert_text((x, 130), "2x", fontsize=6)
+        pg.insert_text((x, 137), str(4211390 + i), fontsize=6)
+    extra(fz, pg, png)
+    doc.save(str(path))
+    return str(path)
+
+
+def test_parts_list_big_or_no_picture(tmp_path):
+    from bicheck import booklet
+
+    def plate(fz, pg, png):   # set 42693's 16 x 16 plate: a picture 168 points wide
+        pg.insert_image(fz.Rect(34, 300, 202, 398), stream=png(168, 98))
+        pg.insert_text((34, 407), "1x", fontsize=6)
+        pg.insert_text((34, 414), "4613196", fontsize=6)
+        pg.insert_text((400, 407), "3x", fontsize=6)   # and a part with no picture at all
+        pg.insert_text((400, 414), "302221", fontsize=6)
+    inv = booklet.read([parts_list(tmp_path / "a.pdf", plate)]).inventory
+    assert inv["4613196"] == 1 and inv["302221"] == 3 and sum(inv.values()) == 16
+
+
+def test_element_number_in_two_pieces(tmp_path):
+    from bicheck import booklet
+
+    def flower(fz, pg, png):   # as in set 42693: "65508" and "818", the middle 8 drawn twice
+        pg.insert_image(fz.Rect(400, 300, 410, 310), stream=png(10, 10))
+        pg.insert_text((400, 319), "1x", fontsize=6)
+        pg.insert_text((400, 326), "65508", fontsize=6)
+        pg.insert_text((400 + fz.get_text_length("6550", fontsize=6), 326), "818", fontsize=6)
+    inv = booklet.read([parts_list(tmp_path / "a.pdf", flower)]).inventory
+    assert inv["6550818"] == 1 and len(inv) == 7
+
+    at = lambda t, x: (t, 6.0, (x, 0, x + 3.5 * len(t), 7), "f")
+    names = lambda *spans: [t for t, r in booklet._elements(spans)]
+    assert names(at("6550", 0), at("818", 14)) == ["6550818"]           # end to end
+    assert names(at("65508", 0), at("918", 14)) == []                   # not the same digit
+    assert names(at("6550818", 0), at("6225073", 26)) == ["6550818", "6225073"]   # neighbours
+
+
 def test_different_booklets_all_read(tmp_path):
     from bicheck import booklet
     els = [(str(4211390 + i), 2 + i) for i in range(6)]

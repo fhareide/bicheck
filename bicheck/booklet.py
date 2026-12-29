@@ -27,7 +27,7 @@ import numpy as np
 QTY = re.compile(r"^(\d{1,3})x$")
 ELEMENT = re.compile(r"^\d{6,8}$")
 N = 24            # pictures are compared at N x N
-VERSION = 4       # of the cached result
+VERSION = 5       # of the cached result
 PAGE_PX = 1000    # px, the width of a booklet page picture in the report
 
 
@@ -79,11 +79,30 @@ def _spans(page):
                     yield t, round(s["size"], 1), r, s["font"]
 
 
-def _images(page):
+def _elements(spans):
+    """The element numbers among a page's _spans(): [(number, where)]. One can be drawn in two
+    pieces, a digit of it twice ("65508" and "818" on its last 8: 6550818)."""
+    digits = [(t, size, r) for t, size, r, f in spans if t.isdigit()]
+    out = []
+    for t, size, r in digits:
+        for t2, size2, r2 in digits:
+            if size2 != size or abs(r2[1] - r[1]) > 1 or not r[0] < r2[0] <= r[2] + 0.1 * size or r2[2] <= r[2]:
+                continue
+            twice = max(0, round((r[2] - r2[0]) / ((r[2] - r[0]) / len(t))))   # digits drawn by both
+            whole = t + t2[twice:]
+            if t.endswith(t2[:twice]) and ELEMENT.match(whole):
+                t, r = whole, (r[0], r[1], r2[2], r[3])
+                break
+        if ELEMENT.match(t):
+            out.append((t, r))
+    return out
+
+
+def _images(page, wide=160, high=120):
     out = []
     for im in page.get_images(full=True):
         for r in page.get_image_rects(im[0]):
-            if 4 <= r.width < 160 and 4 <= r.height < 120:
+            if 4 <= r.width < wide and 4 <= r.height < high:
                 out.append((im[0], (r.x0, r.y0, r.x1, r.y1)))
     return out
 
@@ -179,8 +198,9 @@ def _print(doc) -> tuple[Counter, Counter]:
     "2x" labels). Translations of a booklet have the same."""
     elements, pages = Counter(), Counter()
     for page in doc:
-        ts = [(t, size) for t, size, r, f in _spans(page)]
-        ids = [t for t, _ in ts if ELEMENT.match(t)]
+        spans = list(_spans(page))
+        ts = [(t, size) for t, size, r, f in spans]
+        ids = [t for t, r in _elements(spans)]
         if len(ids) >= 5:
             elements.update(ids)
             continue
@@ -244,20 +264,21 @@ def read(paths: list[str], tick=lambda frac, detail="": None) -> Booklets:
     for bi, doc in enumerate(docs):
         for pno in range(doc.page_count):
             spans = list(_spans(doc[pno]))
-            ids = [(t, r) for t, size, r, f in spans if ELEMENT.match(t)]
+            ids = _elements(spans)
             if len(ids) < 5:
                 continue
             list_pages.add((bi, pno))
-            imgs = _images(doc[pno])
+            # a baseplate's picture is bigger than any in a parts box
+            imgs = _images(doc[pno], 0.6 * doc[pno].rect.width, 0.6 * doc[pno].rect.height)
             qtys = [(int(QTY.match(t)[1]), r) for t, size, r, f in spans if QTY.match(t)]
             for t, r in ids:
                 q = min(qtys, key=lambda qr: abs(qr[1][0] - r[0]) + abs(qr[1][3] - r[1]), default=None)
                 if q is None:
                     continue
+                inventory[t] += q[0]   # also without a picture: it is in the set all the same
                 got = _image_above(imgs, q[1])
                 if got:
                     pics[(bi, got[1])] = t
-                    inventory[t] += q[0]
     ref = {k: v for k, v in ((k, looks.get(k)) for k in pics) if v is not None}
     # 2. steps and their parts boxes
     steps: list[Step] = []
