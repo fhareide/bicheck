@@ -59,7 +59,8 @@ The report shows each part as a picture in its colour, drawn from your LDraw lib
    each part's picture, quantity and LEGO element number; each step's number (the booklet's
    most common big number style) has the step's parts box above it, a picture and "2x" per
    part. Each box picture is named by comparing it with the parts-list pictures, an element
-   never used more often than the list says. Bag numbers are read too. Read once, then cached.
+   never used more often than the list says; a listed part without a readable picture still
+   counts. Bag numbers are read too. Read once, then cached.
 2. **Element numbers** (`elements.py`): Rebrickable's element table (shipped) gives the part
    and colour; colours are matched to LDraw by name, then by the nearest RGB (a few whose
    names mislead are listed there).
