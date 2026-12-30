@@ -11,7 +11,7 @@ no more often than the parts list says, so look-alikes go to the part still unac
 
 Steps are numbered per booklet; a set with several booklets is read in order (by the first bag
 each booklet opens). A booklet given twice (say in English and in French: the same steps and
-parts, only the text differs) is read once. The result is cached beside bicheck's other downloads.
+parts, only the text differs) is read once, and a PDF that isn't instructions is left out. The result is cached beside bicheck's other downloads.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ import numpy as np
 QTY = re.compile(r"^(\d{1,3})x$")
 ELEMENT = re.compile(r"^\d{6,8}$")
 N = 24            # pictures are compared at N x N
-VERSION = 5       # of the cached result
+VERSION = 6       # of the cached result
 PAGE_PX = 1000    # px, the width of a booklet page picture in the report
 
 
@@ -47,6 +47,7 @@ class Booklets:
     steps: list                  # [Step]
     inventory: dict              # element -> qty (the parts list)
     copies: list = field(default_factory=list)   # files left out: a booklet of `files` again
+    others: list = field(default_factory=list)   # files left out: not instructions
 
     def box_total(self) -> Counter:
         c = Counter()
@@ -181,16 +182,31 @@ def _styles(doc):
     return step_size, step_font, label
 
 
+def _instructions(doc) -> bool:
+    """A LEGO instructions PDF: big step numbers, and "2x" labels or a parts list."""
+    steps, labels = 0, 0
+    try:
+        for page in doc:
+            spans = list(_spans(page))
+            n = sum(1 for t, *_ in spans if QTY.match(t))
+            if n and len(_elements(spans)) >= 5:
+                labels += 10   # the parts list
+            else:
+                labels += n
+                steps += sum(1 for t, size, r, f in spans if t.isdigit() and size >= 14)
+            if steps and labels >= 10:
+                return True
+    except Exception:   # locked with a password, or damaged
+        pass
+    return False
+
+
 def is_booklet(path: str) -> bool:
-    """A LEGO instructions PDF: some pages of big step numbers with "2x" labels."""
     try:
         doc = _fitz().open(path)
     except Exception:
         return False
-    n = 0
-    for page in list(doc)[: min(30, doc.page_count)]:
-        n += sum(1 for t, *_ in _spans(page) if QTY.match(t))
-    return n >= 10
+    return _instructions(doc)
 
 
 def _print(doc) -> tuple[Counter, Counter]:
@@ -250,6 +266,11 @@ def _order(docs) -> list[int]:
 def read(paths: list[str], tick=lambda frac, detail="": None) -> Booklets:
     fz = _fitz()
     docs = [fz.open(p) for p in paths]
+    good = [_instructions(d) for d in docs]
+    others = []
+    if any(good):   # (none: read them all the same, rather than nothing)
+        others = [p for p, ok in zip(paths, good) if not ok]
+        paths, docs = ([x for x, ok in zip(xs, good) if ok] for xs in (list(paths), docs))
     again = _copies(docs)
     copies = [paths[i] for i in again]
     paths, docs = ([x for i, x in enumerate(xs) if i not in again] for xs in (paths, docs))
@@ -364,7 +385,7 @@ def read(paths: list[str], tick=lambda frac, detail="": None) -> Booklets:
         d, e = next(((d, e) for d, e in ranked[:5] if left[e] >= q), ranked[0])
         left[e] -= q
         steps[si].parts.append((e, q, round(d, 4)))
-    return Booklets(paths, steps, dict(inventory), copies)
+    return Booklets(paths, steps, dict(inventory), copies, others)
 
 
 def page_picture(path: str, page: int, rect=(), width: int = PAGE_PX) -> str:
@@ -410,14 +431,14 @@ def load(paths: list[str], tick=lambda frac, detail="": None) -> Booklets:
             d = json.load(f)
         return Booklets(d["files"], [Step(s["book"], s["page"], s["number"], s["bag"], [tuple(x) for x in s["parts"]],
                                           tuple(s.get("rect", ())))
-                                     for s in d["steps"]], d["inventory"], d["copies"])
+                                     for s in d["steps"]], d["inventory"], d["copies"], d["others"])
     except (OSError, ValueError, KeyError):
         pass
     b = read(paths, tick)
     try:
         os.makedirs(os.path.dirname(cp), exist_ok=True)
         with open(cp, "w", encoding="utf-8") as f:
-            json.dump({"files": b.files, "copies": b.copies, "inventory": b.inventory,
+            json.dump({"files": b.files, "copies": b.copies, "others": b.others, "inventory": b.inventory,
                        "steps": [{"book": s.book, "page": s.page, "number": s.number, "bag": s.bag, "parts": s.parts, "rect": s.rect}
                                  for s in b.steps]}, f)
     except OSError:

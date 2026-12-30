@@ -55,7 +55,8 @@ The report shows each part as a picture in its colour, drawn from your LDraw lib
    is listed twice, "V29"/"V39"; only https lego.com PDF links are downloaded).
 
 1. **Booklets** (`booklet.py`): every PDF of the set; a booklet that is there twice (in two
-   languages, say) is read once. The parts list on the last pages gives
+   languages, say) is read once, and a PDF that isn't instructions is left out (the report
+   names both). The parts list on the last pages gives
    each part's picture, quantity and LEGO element number; each step's number (the booklet's
    most common big number style) has the step's parts box above it, a picture and "2x" per
    part. Each box picture is named by comparing it with the parts-list pictures, an element

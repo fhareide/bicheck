@@ -161,6 +161,8 @@ def text(d: dict, limit: int = 40) -> str:
                    f"{s['lined_up']}% of the parts matched.")
         if s.get("copies"):
             out.append(f"Left out, the same booklet again: {', '.join(s['copies'])}.")
+        if s.get("others"):
+            out.append(f"Left out, not LEGO instructions: {', '.join(s['others'])}.")
     elif s["paired"]:
         out.append(f"Lined up {s['lined_up']}% of the parts ({s['pieces']} piece{'s' * (s['pieces'] != 1)}).")
     else:

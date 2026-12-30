@@ -242,6 +242,63 @@ def test_booklet_in_two_languages_read_once(tmp_path, monkeypatch):
         assert b.inventory == one.inventory and len(b.steps) == 20
 
 
+def other_pdfs(folder):
+    """PDFs that aren't instructions: a text, a list of parts, and a booklet locked with a password."""
+    import pytest
+    fz = pytest.importorskip("pymupdf")
+    doc = fz.open()
+    for n in range(12):   # big page numbers, but no "2x"
+        pg = doc.new_page()
+        pg.insert_text((50, 100), "A review of set 11505, with 2x the fun", fontsize=11)
+        pg.insert_text((50, 700), str(n + 1), fontsize=20)
+    doc.save(str(folder / "review.pdf"))
+    doc = fz.open()
+    pg = doc.new_page()
+    for i in range(20):   # counted parts, but no steps
+        pg.insert_text((50, 40 + 20 * i), "2x", fontsize=8)
+        pg.insert_text((90, 40 + 20 * i), str(4211390 + i), fontsize=8)
+    doc.save(str(folder / "inventory.pdf"))
+    doc = fz.open(pdf(folder / "tmp.pdf", "x", [(1, 2)] * 20))
+    doc.save(str(folder / "locked.pdf"), encryption=fz.PDF_ENCRYPT_AES_256, user_pw="test", owner_pw="test")
+    doc.close()
+    (folder / "tmp.pdf").unlink()
+    return [str(folder / f"{n}.pdf") for n in ("inventory", "locked", "review")]
+
+
+def test_other_pdfs_left_out(tmp_path, monkeypatch):
+    from bicheck import booklet, getbooklets
+    monkeypatch.setattr(getbooklets, "home", lambda: str(tmp_path / "home"))
+    folder = tmp_path / "11505"
+    folder.mkdir()
+    others = other_pdfs(folder)
+    els = [(str(4211390 + i), 2 + i) for i in range(6)]
+    book = pdf(folder / "6614067.pdf", "x", [(1, 2)] * 20, els)
+    # a booklet that only starts after many pages of text, and one with no parts list
+    late = pdf(folder / "late.pdf", "x", [()] * 40 + [(3, 1)] * 20, first=21)
+    for _ in range(2):   # read, then from the cache
+        b = booklet.load(others + [book, late])
+        assert (b.files, b.others, b.copies) == ([book, late], others, [])
+        assert b.inventory == dict(els) and len(b.steps) == 80
+    assert booklet.find(str(folder / "model.ldr"), "11505") == [book, late]
+    b = booklet.read([others[0], others[2]])   # no booklet at all: nothing is left out
+    assert len(b.files) == 2 and not b.others
+
+
+def test_given_folder_leaves_out_other_pdfs(tmp_path, monkeypatch, capsys):
+    from bicheck import cli, getbooklets
+    monkeypatch.setattr(getbooklets, "home", lambda: str(tmp_path / "home"))
+    folder = tmp_path / "pdfs"
+    folder.mkdir()
+    other_pdfs(folder)
+    pdf(folder / "6614067.pdf", "x", [(1, 2)] * 20, [(str(4211390 + i), 2) for i in range(6)])
+    model = tmp_path / "model.ldr"
+    model.write_text(model_text(colours_ok()), encoding="utf-8")
+    assert cli.main([str(model), "11505", str(folder), "--no-report"]) == 0
+    out = capsys.readouterr().out
+    assert "Compared with the booklets 6614067.pdf by" in out
+    assert "Left out, not LEGO instructions: inventory.pdf, locked.pdf, review.pdf." in out
+
+
 def parts_list(path, extra):
     """A booklet with a step and a parts list of six ordinary parts, then what extra(page, png) draws."""
     import pytest
