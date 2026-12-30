@@ -1,4 +1,4 @@
-bicheck 0.7.0 - find where your LDraw model differs from the LEGO building instructions
+bicheck 0.7.1 - find where your LDraw model differs from the LEGO building instructions
 ===============================================================================
 
 LDCad tells you which parts you used too many or too few of. bicheck tells you WHERE:

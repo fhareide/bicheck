@@ -125,8 +125,8 @@ them, over 8 random seeds, in about 5 seconds a run.
 `bicheck/__init__.py` and `pyproject.toml`, then push a matching tag:
 
 ```
-git tag v0.7.0
-git push origin v0.7.0
+git tag v0.7.1
+git push origin v0.7.1
 ```
 
 Run the workflow by hand (Actions > release > Run workflow) to get the zips as a build artifact
